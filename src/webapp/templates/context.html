@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block content %}
+<p class="muted">Operator reports, maintenance notes, service records and incident descriptions are
+processed by the NLP context extractor: it finds the asset, the reported conditions (with negation
+such as “no smoke”), maintenance actions and the time, associates them with a node and time window,
+and correlates them with that node's telemetry alerts and forecasts. Text can raise an alert's
+priority or explain it, but it never cancels or lowers an alert raised by a sensor rule.</p>
+
+<div class="panel">
+  <h3 style="margin-top:0;">Submit operational text</h3>
+  <form method="post" action="/context" class="note-form">
+    <textarea name="text" rows="3" required maxlength="5000"
+      placeholder="e.g. Burning smell near node-01 panel about 20 minutes ago, no smoke. Electrician tightened the loose terminal yesterday."></textarea>
+    <div class="form-row">
+      <label>Node
+        <select name="node_id">
+          <option value="">detect from text</option>
+          {% for n in nodes %}<option value="{{ n }}" {{ "selected" if n == selected_node else "" }}>{{ n }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Type
+        <select name="source_type">
+          {% for key, label in source_types.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Author <input type="text" name="author" maxlength="80" placeholder="optional"></label>
+      <label>Observed at (IST) <input type="datetime-local" name="observed_at"></label>
+      <button class="btn" type="submit">Analyze &amp; store</button>
+    </div>
+  </form>
+</div>
+
+{% if highlighted %}
+{% set ex = highlighted.extraction %}
+<div class="panel highlight">
+  <h3 style="margin-top:0;">Extraction for note #{{ highlighted.id }}
+    <span class="badge assoc-{{ highlighted.association_status }}">{{ highlighted.association_status }}</span>
+    <span class="badge risk-{{ highlighted.text_risk }}">text risk: {{ highlighted.text_risk }}</span></h3>
+  <div class="quote">“{{ highlighted.text }}”</div>
+  <table>
+    <tbody>
+      <tr><th>Asset</th><td>{{ highlighted.node_id or "—" }}
+        <span class="muted">({{ ex.asset.method|replace('_', ' ') }}, confidence {{ ex.asset.asset_confidence }})</span>
+        {% for r in ex.association.reasons %}<div class="muted">⚠ {{ r }}</div>{% endfor %}</td></tr>
+      <tr><th>Time</th><td>{{ ex.time.display }} IST
+        <span class="muted">({{ ex.time.basis }}{% if ex.time.expression %}: “{{ ex.time.expression }}”{% endif %}, confidence {{ ex.time.confidence }})</span></td></tr>
+      <tr><th>Conditions</th><td>
+        {% for c in ex.conditions %}
+          {% if c.negated %}<span class="chip chip-neg">no {{ c.label }}</span>
+          {% elif c.resolved %}<span class="chip chip-act">{{ c.label }} · addressed by maintenance</span>
+          {% else %}<span class="chip chip-cond">{{ c.label }}{% if c.certainty < 1 %} (possible){% endif %}</span>{% endif %}
+        {% else %}<span class="muted">none found</span>{% endfor %}</td></tr>
+      <tr><th>Maintenance</th><td>
+        {% for a in ex.actions %}<span class="chip chip-act">{{ a.label }} · {{ a.status|replace('_', ' ') }}</span>
+        {% else %}<span class="muted">none found</span>{% endfor %}</td></tr>
+      <tr><th>Components</th><td>{{ ex.components|join(', ') or '—' }}</td></tr>
+      {% if ex.spelling_corrections %}
+      <tr><th>Spelling</th><td class="muted">{% for c in ex.spelling_corrections %}{{ c['from'] }} → {{ c['to'] }}{% if not loop.last %}, {% endif %}{% endfor %}</td></tr>
+      {% endif %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+<div class="panel">
+  <h3 style="margin-top:0;">Contextual alerts</h3>
+  {% if contextual_alerts %}
+  <table>
+    <thead><tr><th>Time</th><th>Node</th><th>Trigger</th><th>Priority</th><th>Explanation</th></tr></thead>
+    <tbody>
+      {% for a in contextual_alerts %}
+      <tr>
+        <td>{{ a.ts|ist }}</td>
+        <td>{{ a.node_id }}</td>
+        <td>{{ a.trigger }}</td>
+        <td><span class="badge prio-{{ a.priority }}">{{ a.priority|upper }}</span>
+          {% if a.priority != a.sensor_priority %}<div class="muted">sensor: {{ a.sensor_priority }}</div>{% endif %}</td>
+        <td class="small-text">{{ a.explanation }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No contextual alerts yet. They are created when a note reports a condition or
+  maintenance action for a known node, and when the real-time monitor raises a telemetry alert
+  on a node that has associated text.</p>
+  {% endif %}
+</div>
+
+<div class="panel">
+  <h3 style="margin-top:0;">Recent operational text</h3>
+  {% if notes %}
+  <table>
+    <thead><tr><th>#</th><th>Received</th><th>Type</th><th>Node</th><th>Association</th><th>Risk</th><th>Summary</th></tr></thead>
+    <tbody>
+      {% for n in notes %}
+      <tr>
+        <td><a href="/context?note={{ n.id }}">{{ n.id }}</a></td>
+        <td>{{ n.submitted_ts|ist }}</td>
+        <td>{{ n.source_type|replace('_', ' ') }}</td>
+        <td>{{ n.node_id or "—" }}</td>
+        <td><span class="badge assoc-{{ n.association_status }}">{{ n.association_status }}</span></td>
+        <td><span class="badge risk-{{ n.text_risk }}">{{ n.text_risk }}</span></td>
+        <td class="small-text">{{ n.summary }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  {% else %}
+  <p class="muted">No operational text submitted yet.</p>
+  {% endif %}
+</div>
+{% endblock %}

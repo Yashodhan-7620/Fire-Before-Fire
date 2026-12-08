@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="sim-banner">
+  <strong>Simulation only.</strong> No remote actuator is installed in this system. Trip/reset
+  commands are recorded in the audit log and shown here, but nothing is physically switched.
+</div>
+
+<div class="panel">
+  <p style="margin-top:0;"><strong>How it works.</strong> For safety, a remote switch-off
+  <strong>trips the MCB in the distribution panel</strong> feeding the node's circuit. It does not
+  switch the appliance itself. That isolates the whole circuit, including faulty wiring or sockets,
+  and doesn't rely on the appliance's own electronics.</p>
+  <ul class="small-text">
+    <li><strong>Only circuits with a remote-trip MCB</strong> (motorised or shunt-trip breaker with a
+      network controller) can be switched off from here. Plain, non-smart loads on conventional
+      MCBs, like the bulb on <code>node-01</code>, must be isolated by hand.</li>
+    <li><strong>Manual mode:</strong> only an operator trips the MCB.</li>
+    <li><strong>Autonomous mode:</strong> the system trips the MCB itself when a
+      <em>threshold is crossed (forecast ≥ 100% of a limit) and the NLP contextual priority is HIGH or
+      above</em>, or when the NLP priority is <em>CRITICAL</em>. The check runs every minute.</li>
+    <li><strong>The system never switches power back on.</strong> After any trip, an operator must
+      reset the MCB.</li>
+  </ul>
+  <form method="post" action="/switches/evaluate" class="inline" style="margin-bottom:0;">
+    <button class="btn" type="submit">Run autonomous safety check now</button>
+  </form>
+</div>
+
+{% if msg %}<div class="panel highlight small-text">{{ msg }}</div>{% endif %}
+
+<div class="switch-grid">
+{% for n in nodes %}
+  {% set st = n.state %}{% set r = n.risk %}
+  <div class="switch-card {{ 'is-off' if st.mcb_state == 'off' else '' }} {{ 'is-danger' if n.danger else '' }}">
+    <div class="switch-head">
+      <div>
+        <div class="switch-id">{{ n.node_id }}
+          {% if n.simulated %}<span class="badge badge-neutral">demo</span>
+          {% else %}<span class="badge badge-ok">real node</span>{% endif %}</div>
+        <div class="switch-name">{{ n.name }}</div>
+        <div class="muted">{{ n.location }} · {{ n.load }}</div>
+      </div>
+      <span class="mcb-state {{ 'mcb-off' if st.mcb_state == 'off' else 'mcb-on' }}">
+        {{ 'OFF · tripped' if st.mcb_state == 'off' else 'ON' }}</span>
+    </div>
+
+    <div class="small-text switch-mcb">{{ n.mcb }}
+      {% if n.remote_trip %}<span class="chip chip-ok">remote-trip capable</span>
+      {% else %}<span class="chip chip-neg-solid">manual isolation only</span>{% endif %}</div>
+
+    <table class="switch-risk">
+      <tr><th>Peak forecast load</th>
+        <td>{{ (r.usage_pct ~ '% of limit') if r.usage_pct is not none else '—' }}
+          {% if r.crossed %}<span class="chip chip-cond">crossed</span>{% endif %}</td></tr>
+      <tr><th>NLP context priority</th>
+        <td><span class="badge prio-{{ r.priority }}">{{ r.priority }}</span>
+          <span class="muted">({{ r.source }})</span></td></tr>
+    </table>
+
+    {% if n.danger %}
+      <div class="danger-note">⚠ Danger rule met: {{ n.danger }}.
+        {% if not n.remote_trip %}<strong>Isolate manually at the panel.</strong>
+        {% elif st.mcb_state == 'on' and st.mode == 'manual' %}Operator action needed (manual mode).
+        {% endif %}</div>
+    {% endif %}
+
+    {% if n.limitation %}<p class="muted">{{ n.limitation }}</p>{% endif %}
+
+    <div class="switch-controls">
+      {% if n.remote_trip %}
+        <form method="post" action="/switches/{{ n.node_id }}/mode">
+          <select name="mode" onchange="this.form.submit()" aria-label="Control mode">
+            <option value="manual" {{ 'selected' if st.mode == 'manual' else '' }}>Manual</option>
+            <option value="autonomous" {{ 'selected' if st.mode == 'autonomous' else '' }}>Autonomous</option>
+          </select>
+        </form>
+        {% if st.mcb_state == 'on' %}
+          <form method="post" action="/switches/{{ n.node_id }}/trip"
+                onsubmit="return confirm('Trip {{ n.mcb }} for {{ n.node_id }}? (simulated)');">
+            <button class="btn btn-danger" type="submit">Trip MCB (power off)</button></form>
+        {% else %}
+          <form method="post" action="/switches/{{ n.node_id }}/reset"
+                onsubmit="return confirm('Reset {{ n.mcb }} and re-energise {{ n.node_id }}? Inspect first. (simulated)');">
+            <button class="btn" type="submit">Reset MCB (power on)</button></form>
+        {% endif %}
+      {% else %}
+        <select disabled aria-label="Control mode"><option>Manual (panel)</option></select>
+        <button class="btn" type="button" disabled title="No remote-trip MCB on this circuit">Remote switch unavailable</button>
+      {% endif %}
+    </div>
+    {% if st.updated_by and st.updated_by != 'default' %}
+      <div class="muted">Last change: {{ st.updated_by }} · {{ st.updated_at|ist }}</div>
+    {% endif %}
+  </div>
+{% endfor %}
+</div>
+
+<div class="panel">
+  <h3 style="margin-top:0;">Switching audit log</h3>
+  {% if events %}
+  <table>
+    <thead><tr><th>Time</th><th>Node</th><th>Action</th><th>By</th><th>Reason</th></tr></thead>
+    <tbody>
+    {% for e in events %}
+      <tr><td>{{ e.ts|ist }}</td><td>{{ e.node_id }}</td><td>{{ e.action|replace('_', ' ') }}</td>
+        <td>{{ e.actor }}</td><td class="small-text">{{ e.reason or '' }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="muted">No switching actions yet.</p>{% endif %}
+</div>
+{% endblock %}

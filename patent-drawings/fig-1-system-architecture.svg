@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="850" viewBox="0 0 1400 850" role="img" aria-labelledby="title desc">
+  <title id="title">FIG. 1 — System architecture</title>
+  <desc id="desc">Sensor and operational text inputs feed real-time monitoring, forecasting, NLP context association, alerting, drift monitoring, retraining, and dashboard metrics.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 Z" fill="#222"/>
+    </marker>
+    <style>
+      .box { fill: #fff; stroke: #222; stroke-width: 2; rx: 12; }
+      .line { fill: none; stroke: #222; stroke-width: 2; marker-end: url(#arrow); }
+      .label { font: 20px Arial, sans-serif; fill: #111; text-anchor: middle; }
+      .small { font: 16px Arial, sans-serif; fill: #222; text-anchor: middle; }
+      .fig { font: bold 22px Arial, sans-serif; fill: #111; }
+    </style>
+  </defs>
+  <text class="fig" x="30" y="38">FIG. 1</text>
+
+  <path class="line" d="M230 125 H290"/>
+  <path class="line" d="M490 125 H550"/>
+  <path class="line" d="M750 115 H810 V95 H850"/>
+  <path class="line" d="M750 135 H810 V245 H850"/>
+  <path class="line" d="M1050 245 H1110"/>
+  <path class="line" d="M650 170 V315"/>
+  <path class="line" d="M750 355 H850"/>
+  <path class="line" d="M1050 95 H1080 V450 H1000 V485"/>
+  <path class="line" d="M1050 275 H1080 V545 H1050"/>
+  <path class="line" d="M1050 355 H1080 V375 H1380 V245 H1360"/>
+  <path class="line" d="M230 565 H290"/>
+  <path class="line" d="M490 565 H550"/>
+  <path class="line" d="M750 565 H850"/>
+  <path class="line" d="M1050 565 H1110"/>
+  <path class="line" d="M950 605 V700"/>
+  <path class="line" d="M1050 745 H1110 V605"/>
+
+  <rect class="box" x="30" y="75" width="200" height="100"/>
+  <text class="label" x="130" y="113"><tspan x="130">Sensor nodes</tspan><tspan class="small" x="130" dy="25">temperature, voltage,</tspan><tspan class="small" x="130" dy="21">current, power</tspan></text>
+  <rect class="box" x="290" y="75" width="200" height="100"/>
+  <text class="label" x="390" y="120"><tspan x="390">Ingestion</tspan><tspan x="390" dy="25">service</tspan></text>
+  <rect class="box" x="550" y="75" width="200" height="100"/>
+  <text class="label" x="650" y="115"><tspan x="650">Timestamped</tspan><tspan x="650" dy="26">reading store</tspan></text>
+  <rect class="box" x="850" y="45" width="200" height="100"/>
+  <text class="label" x="950" y="80"><tspan x="950">Real-time</tspan><tspan x="950" dy="24">monitor</tspan><tspan class="small" x="950" dy="21">limits and outliers</tspan></text>
+  <rect class="box" x="850" y="195" width="200" height="100"/>
+  <text class="label" x="950" y="230"><tspan x="950">Feature and</tspan><tspan x="950" dy="24">forecast service</tspan><tspan class="small" x="950" dy="21">subsequent values</tspan></text>
+  <rect class="box" x="1110" y="195" width="250" height="100"/>
+  <text class="label" x="1235" y="235"><tspan x="1235">Model registry</tspan><tspan class="small" x="1235" dy="25">versioned models</tspan></text>
+  <rect class="box" x="550" y="315" width="200" height="80"/>
+  <text class="label" x="650" y="362">Drift monitor</text>
+  <rect class="box" x="850" y="315" width="200" height="80"/>
+  <text class="label" x="950" y="348"><tspan x="950">Retraining</tspan><tspan x="950" dy="25">orchestrator</tspan></text>
+  <rect class="box" x="30" y="515" width="200" height="100"/>
+  <text class="label" x="130" y="550"><tspan x="130">Operational text</tspan><tspan class="small" x="130" dy="25">reports and notes</tspan></text>
+  <rect class="box" x="290" y="515" width="200" height="100"/>
+  <text class="label" x="390" y="555"><tspan x="390">NLP context</tspan><tspan x="390" dy="25">extractor</tspan></text>
+  <rect class="box" x="550" y="515" width="200" height="100"/>
+  <text class="label" x="650" y="550"><tspan x="650">Asset and time</tspan><tspan x="650" dy="25">association</tspan></text>
+  <rect class="box" x="850" y="485" width="200" height="120"/>
+  <text class="label" x="950" y="525"><tspan x="950">Alert and</tspan><tspan x="950" dy="25">audit service</tspan><tspan class="small" x="950" dy="22">contextual output</tspan></text>
+  <rect class="box" x="1110" y="485" width="250" height="120"/>
+  <text class="label" x="1235" y="525"><tspan x="1235">Dashboard and</tspan><tspan x="1235" dy="26">notifications</tspan></text>
+  <rect class="box" x="850" y="700" width="200" height="80"/>
+  <text class="label" x="950" y="748">Metrics</text>
+  <rect class="box" x="1110" y="700" width="250" height="80"/>
+  <text class="label" x="1235" y="735"><tspan x="1235">Monitoring</tspan><tspan x="1235" dy="25">and observability</tspan></text>
+</svg>

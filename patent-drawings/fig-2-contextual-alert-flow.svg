@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="820" viewBox="0 0 1400 820" role="img" aria-labelledby="title desc">
+  <title id="title">FIG. 2 — Detection and contextual alert flow</title>
+  <desc id="desc">Sensor checks and NLP text processing produce evidence that is associated and combined into a prioritized, traceable alert.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto">
+      <path d="M0,0 L10,4 L0,8 Z" fill="#222"/>
+    </marker>
+    <style>
+      .box { fill: #fff; stroke: #222; stroke-width: 2; rx: 12; }
+      .decision { fill: #fff; stroke: #222; stroke-width: 2; }
+      .line { fill: none; stroke: #222; stroke-width: 2; marker-end: url(#arrow); }
+      .label { font: 19px Arial, sans-serif; fill: #111; text-anchor: middle; }
+      .small { font: 16px Arial, sans-serif; fill: #222; text-anchor: middle; }
+      .fig { font: bold 22px Arial, sans-serif; fill: #111; }
+      .branch { font: 16px Arial, sans-serif; fill: #111; }
+    </style>
+  </defs>
+  <text class="fig" x="30" y="38">FIG. 2</text>
+
+  <path class="line" d="M240 160 H310"/>
+  <path class="line" d="M510 160 H580"/>
+  <path class="line" d="M780 160 H840"/>
+  <path class="line" d="M960 220 V300"/>
+  <path class="line" d="M1080 160 H1140"/>
+  <path class="line" d="M680 205 V260 H1250 V300"/>
+  <path class="line" d="M240 510 H310"/>
+  <path class="line" d="M510 510 H580"/>
+  <path class="line" d="M780 510 H840"/>
+  <path class="line" d="M960 380 V570 H850 V670"/>
+  <path class="line" d="M1250 395 V570 H1070 V670"/>
+  <path class="line" d="M960 530 V610"/>
+  <path class="line" d="M1080 670 H1140"/>
+
+  <rect class="box" x="40" y="115" width="200" height="90"/>
+  <text class="label" x="140" y="150"><tspan x="140">Timestamped</tspan><tspan x="140" dy="26">sensor reading</tspan></text>
+  <rect class="box" x="310" y="115" width="200" height="90"/>
+  <text class="label" x="410" y="150"><tspan x="410">Validate and</tspan><tspan x="410" dy="26">identify asset</tspan></text>
+  <rect class="box" x="580" y="115" width="200" height="90"/>
+  <text class="label" x="680" y="150"><tspan x="680">Update rolling</tspan><tspan x="680" dy="26">asset history</tspan></text>
+  <polygon class="decision" points="960,100 1080,160 960,220 840,160"/>
+  <text class="small" x="960" y="151"><tspan x="960">Limit, rapid change,</tspan><tspan x="960" dy="21">or outlier?</tspan></text>
+  <text class="branch" x="1088" y="146">No</text>
+  <rect class="box" x="1140" y="115" width="220" height="90"/>
+  <text class="label" x="1250" y="150"><tspan x="1250">Continue</tspan><tspan x="1250" dy="26">monitoring</tspan></text>
+  <text class="branch" x="975" y="250">Yes</text>
+  <rect class="box" x="850" y="300" width="220" height="80"/>
+  <text class="label" x="960" y="348">Telemetry evidence</text>
+
+  <rect class="box" x="40" y="465" width="200" height="90"/>
+  <text class="label" x="140" y="500"><tspan x="140">Operational</tspan><tspan x="140" dy="26">text</tspan></text>
+  <rect class="box" x="310" y="465" width="200" height="90"/>
+  <text class="label" x="410" y="500"><tspan x="410">NLP extract</tspan><tspan x="410" dy="26">asset and event</tspan></text>
+  <rect class="box" x="580" y="465" width="200" height="90"/>
+  <text class="label" x="680" y="500"><tspan x="680">Extract time and</tspan><tspan x="680" dy="26">maintenance context</tspan></text>
+  <rect class="box" x="840" y="450" width="200" height="80"/>
+  <text class="label" x="940" y="482"><tspan x="940">Associate with asset</tspan><tspan class="small" x="940" dy="22">and time interval</tspan></text>
+  <rect class="box" x="1140" y="300" width="220" height="95"/>
+  <text class="label" x="1250" y="337"><tspan x="1250">Forecast and</tspan><tspan x="1250" dy="26">related evidence</tspan></text>
+  <rect class="box" x="850" y="610" width="220" height="120"/>
+  <text class="label" x="960" y="646"><tspan x="960">Correlate sensor,</tspan><tspan x="960" dy="25">forecast, and NLP</tspan><tspan class="small" x="960" dy="23">evidence</tspan></text>
+  <rect class="box" x="1140" y="610" width="220" height="120"/>
+  <text class="label" x="1250" y="646"><tspan x="1250">Prioritized alert,</tspan><tspan x="1250" dy="25">explanation, and</tspan><tspan x="1250" dy="25">trace record</tspan></text>
+</svg>
