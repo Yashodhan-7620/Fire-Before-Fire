@@ -37,6 +37,18 @@ LAST_PREDICTED_VALUE = Gauge(
 INFERENCE_LATENCY_SECONDS = Histogram(
     "inference_latency_seconds", "Inference latency in seconds", ["mode"], registry=REGISTRY,
 )
+NLP_NOTES_PROCESSED = Counter(
+    "nlp_notes_processed_total", "Operational text notes processed by the NLP context extractor",
+    ["association"], registry=REGISTRY,
+)
+CONTEXTUAL_ALERTS = Counter(
+    "contextual_alerts_total", "Contextual alerts produced by correlating text with sensor evidence",
+    ["priority", "raised_by_text"], registry=REGISTRY,
+)
+MCB_TRIPS = Counter(
+    "mcb_trips_total", "Simulated remote MCB trips (no physical actuator)",
+    ["actor"], registry=REGISTRY,
+)
 MODEL_LAST_TRAINED_TIMESTAMP = Gauge(
     "model_last_trained_timestamp", "Unix timestamp of the last successful retrain",
     registry=REGISTRY,

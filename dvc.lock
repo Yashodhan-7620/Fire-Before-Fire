@@ -5,8 +5,8 @@ stages:
     deps:
     - path: data/raw_export.csv
       hash: md5
-      md5: 63cb9553fb1fbee081d0578e5a7d8b6d
-      size: 154060
+      md5: d8c135bf654261e936bedba35765bb05
+      size: 267442
       isexec: true
     - path: src/pipelines/preprocess.py
       hash: md5
@@ -16,23 +16,23 @@ stages:
     outs:
     - path: data/features.parquet
       hash: md5
-      md5: e2f1f5c75bfb06a500bc979d5a628b34
-      size: 21174
+      md5: 3f2887b5484e3ac4bd9a0c2220ecdda1
+      size: 23783
   train:
     cmd: python -m src.pipelines.train
     deps:
     - path: data/features.parquet
       hash: md5
-      md5: e2f1f5c75bfb06a500bc979d5a628b34
-      size: 21174
+      md5: 3f2887b5484e3ac4bd9a0c2220ecdda1
+      size: 23783
     - path: src/pipelines/train.py
       hash: md5
-      md5: c8ca5a1c555893cd101d3d8240d68e7b
+      md5: 23c22a79f8000dfe547e521a6eddb286
       size: 4935
       isexec: true
     outs:
     - path: mlruns
       hash: md5
-      md5: 605b9ed333c3e49f33bfe25914992594.dir
-      size: 40610862
-      nfiles: 450
+      md5: d0d7e35e1480e5274b149250ac132a63.dir
+      size: 83199602
+      nfiles: 800

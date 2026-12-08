@@ -10,6 +10,10 @@ Navbar pages:
   /drift       Drift detection report + manual/auto retrain
   /batch       Batch inference (next predicted values per node)
   /realtime    Real-time inference (single node, latest readings)
+  /context     Operational context: submit operator/maintenance text, see what
+               the NLP extractor found and the prioritized contextual alerts
+  /switches    Remote switching (SIMULATED): connected nodes and their
+               upstream MCBs, manual or autonomous trip
   /metrics     Prometheus scrape target
   Grafana / Prometheus are separate services (docker-compose.yml) that
   read /metrics; this app only exposes the data, it doesn't render
@@ -25,20 +29,26 @@ set by pytest while tests run) so test runs stay fast and deterministic.
 import os
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
 
-from fastapi import FastAPI, Request  # noqa: E402
-from fastapi.responses import Response  # noqa: E402
+from fastapi import FastAPI, Form, HTTPException, Request  # noqa: E402
+from fastapi.responses import RedirectResponse, Response  # noqa: E402
+from pydantic import BaseModel, Field  # noqa: E402
 from fastapi.staticfiles import StaticFiles  # noqa: E402
 from fastapi.templating import Jinja2Templates  # noqa: E402
 from prometheus_client import CONTENT_TYPE_LATEST, generate_latest  # noqa: E402
 
+from src.db import models as db  # noqa: E402
 from src.db.models import init_db  # noqa: E402
 from src.monitoring import drift, retrain  # noqa: E402
 from src.monitoring import metrics as m  # noqa: E402
+from src.nlp import context as nlp_context  # noqa: E402
+from src.nlp import extractor as nlp_extractor  # noqa: E402
 from src.webapp import services  # noqa: E402
+from src.webapp import switches  # noqa: E402
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -71,6 +81,8 @@ NAV_LINKS = [
     ("/drift", "Drift Detection"),
     ("/batch", "Batch Inference"),
     ("/realtime", "Real-time Inference"),
+    ("/context", "Operational Context"),
+    ("/switches", "Remote Switching"),
 ]
 GRAFANA_URL = os.environ.get("GRAFANA_URL", "http://localhost:3000")
 
@@ -86,6 +98,7 @@ def _render(name: str, context: dict):
 @app.on_event("startup")
 def on_startup():
     init_db()
+    switches.init()
     m.restore_from_retrain_history(retrain.get_retrain_history())
     _maybe_start_scheduler()
 
@@ -100,6 +113,12 @@ def _maybe_start_scheduler():
     scheduler.add_job(
         scheduled_drift_and_retrain, "interval", minutes=interval_minutes,
         id="drift_check", replace_existing=True,
+    )
+    # Autonomous MCB safety check (simulated -- see src/webapp/switches.py).
+    scheduler.add_job(
+        scheduled_switch_check, "interval",
+        seconds=int(os.environ.get("SWITCH_CHECK_INTERVAL_SECONDS", "60")),
+        id="switch_check", replace_existing=True,
     )
     scheduler.start()
     app.state.scheduler = scheduler
@@ -129,6 +148,14 @@ def metrics_endpoint():
 
 
 # ---------------------------------------------------------------- Dashboard
+def scheduled_switch_check():
+    try:
+        for _ in switches.evaluate_all():
+            m.MCB_TRIPS.labels(actor="system").inc()
+    except Exception as e:  # noqa: BLE001 - never take the scheduler down
+        print(f"[WEBAPP] autonomous switch check failed: {e}")
+
+
 @app.get("/")
 def dashboard(request: Request):
     summary = services.dashboard_summary()
@@ -225,3 +252,138 @@ def realtime_page(request: Request, node_id: str | None = None):
         "realtime.html",
         _ctx(request, nodes=nodes, selected=selected, result=result, title="Real-time Inference"),
     )
+
+
+# ------------------------------------------------- Operational context (NLP)
+class NoteIn(BaseModel):
+    text: str = Field(..., min_length=1, max_length=5000)
+    node_id: str | None = None
+    source_type: str = "operator_report"
+    author: str | None = None
+    observed_at: datetime | None = None
+
+
+def _submit_note(text, node_id, source_type, author, observed_at):
+    result = nlp_context.process_note(
+        text, node_id=node_id, source_type=source_type, author=author,
+        observed_at=observed_at, forecast_provider=services.forecast_for_node,
+    )
+    m.NLP_NOTES_PROCESSED.labels(association=result["extraction"]["association"]["status"]).inc()
+    ctx = result.get("contextual_alert")
+    if ctx and ctx.get("id"):
+        m.CONTEXTUAL_ALERTS.labels(priority=ctx["priority"],
+                                   raised_by_text=str(ctx["raised_by_text"]).lower()).inc()
+    return result
+
+
+def _parse_local_datetime(value: str | None):
+    """datetime-local form values have no zone: they are site-local time."""
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=nlp_extractor.LOCAL_TZ)
+
+
+@app.get("/context")
+def context_page(request: Request, note: int | None = None, node_id: str | None = None):
+    notes = db.fetch_notes(limit=30)
+    highlighted = next((n for n in notes if n["id"] == note), None)
+    nodes = services.list_nodes()
+    return _render("context.html", _ctx(
+        request, title="Operational Context", notes=notes, highlighted=highlighted,
+        contextual_alerts=db.fetch_contextual_alerts(limit=15), nodes=nodes,
+        selected_node=node_id, source_types=nlp_extractor.SOURCE_TYPES,
+    ))
+
+
+@app.post("/context")
+def context_submit(text: str = Form(...), node_id: str = Form(""),
+                   source_type: str = Form("operator_report"), author: str = Form(""),
+                   observed_at: str = Form("")):
+    try:
+        result = _submit_note(text, node_id or None, source_type, author or None,
+                              _parse_local_datetime(observed_at))
+    except ValueError:
+        return RedirectResponse("/context", status_code=303)
+    return RedirectResponse(f"/context?note={result['note_id']}", status_code=303)
+
+
+@app.post("/api/notes")
+def api_submit_note(note: NoteIn):
+    try:
+        return _submit_note(note.text, note.node_id, note.source_type, note.author, note.observed_at)
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e))
+
+
+@app.post("/api/nlp/extract")
+def api_extract(note: NoteIn):
+    """Dry run: shows what the extractor finds without storing anything."""
+    return nlp_extractor.extract(note.text, known_nodes=services.list_nodes(),
+                                 provided_node=note.node_id, source_type=note.source_type,
+                                 reference_time=note.observed_at)
+
+
+# ------------------------------------------- Remote switching (simulated)
+@app.get("/switches")
+def switches_page(request: Request, msg: str | None = None):
+    return _render("switches.html", _ctx(
+        request, title="Remote Switching", nodes=switches.overview(),
+        events=switches.events(), msg=msg,
+    ))
+
+
+def _switch_action(fn, *args):
+    try:
+        fn(*args)
+        return None
+    except switches.SwitchError as e:
+        return str(e)
+
+
+@app.post("/switches/{node_id}/trip")
+def switch_trip(node_id: str):
+    err = _switch_action(switches.trip, node_id, "operator")
+    if not err:
+        m.MCB_TRIPS.labels(actor="operator").inc()
+    return RedirectResponse(f"/switches?msg={err or f'{node_id}: MCB tripped (simulated)'}",
+                            status_code=303)
+
+
+@app.post("/switches/{node_id}/reset")
+def switch_reset(node_id: str):
+    err = _switch_action(switches.reset, node_id)
+    return RedirectResponse(f"/switches?msg={err or f'{node_id}: MCB reset (simulated)'}",
+                            status_code=303)
+
+
+@app.post("/switches/{node_id}/mode")
+def switch_mode(node_id: str, mode: str = Form(...)):
+    err = _switch_action(switches.set_mode, node_id, mode)
+    return RedirectResponse(f"/switches?msg={err or f'{node_id}: mode set to {mode}'}",
+                            status_code=303)
+
+
+@app.post("/switches/evaluate")
+def switch_evaluate():
+    tripped = switches.evaluate_all()
+    for _ in tripped:
+        m.MCB_TRIPS.labels(actor="system").inc()
+    msg = ("Autonomous check tripped: " + ", ".join(tripped)) if tripped \
+        else "Autonomous check: no node met the danger rule"
+    return RedirectResponse(f"/switches?msg={msg}", status_code=303)
+
+
+@app.get("/api/switches")
+def api_switches():
+    return {"simulated": True, "nodes": switches.overview(), "events": switches.events()}
+
+
+@app.get("/api/context/{node_id}")
+def api_node_context(node_id: str):
+    predictions = (services.realtime_inference(node_id) or {}).get("predictions")
+    ctx = services.node_context(node_id, predictions)
+    return ctx or {"node_id": node_id, "status": "unavailable"}

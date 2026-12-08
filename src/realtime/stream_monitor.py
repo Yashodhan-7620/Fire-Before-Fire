@@ -16,10 +16,11 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent.parent))
 
-from src.db.models import get_conn, insert_alert  # noqa: E402
+from src.db.models import get_conn, init_db, insert_alert, insert_contextual_alert  # noqa: E402
 from src.alerts.notifier import send_alert  # noqa: E402
+from src.nlp.context import correlate  # noqa: E402
 
-THRESHOLDS = {"temperature_c": 33.0, "power_w": 1.0, "current_a": 0.09, "voltage_v": 10.0}
+THRESHOLDS = {"temperature_c": 30.0, "power_w": 1.0, "current_a": 0.09, "voltage_v": 10.0}
 
 POLL_SECONDS = 5
 WINDOW = 12          # ~1 minute of history at 5s polling
@@ -74,6 +75,7 @@ def check_row(row):
 def poll_loop():
     global last_seen_id
     print("Real-time stream monitor started. Polling every", POLL_SECONDS, "s")
+    init_db()  # make sure the NLP context tables exist on older databases
     conn = get_conn()
     latest = conn.execute("SELECT COALESCE(MAX(id), 0) FROM readings").fetchone()[0]
     conn.close()
@@ -88,12 +90,50 @@ def poll_loop():
         for row in rows:
             last_seen_id = row["id"]
             alerts = check_row(row)
+            # Telemetry alerts are stored and delivered first and
+            # unconditionally -- NLP context never gates them.
             for reason, val in alerts:
                 print(f"[REALTIME ALERT] node={row['node_id']} {reason}")
                 insert_alert(row["node_id"], "realtime", reason, value=float(val))
                 send_alert(f"Realtime anomaly on {row['node_id']}: {reason}")
+            if alerts:
+                add_operational_context(row["node_id"])
 
         time.sleep(POLL_SECONDS)
+
+
+# node_id -> (priority, note ids, unix time) of the last contextual alert,
+# so a noisy sensor doesn't re-send the same context on every reading.
+_last_context = {}
+CONTEXT_REPEAT_SECONDS = 600
+
+
+def add_operational_context(node_id: str):
+    """Correlates the fresh telemetry alert(s) with associated operator /
+    maintenance text (src/nlp/context.py) and, when relevant text exists,
+    records a prioritized contextual alert and sends its explanation.
+    Best-effort: a failure here is logged and never affects the telemetry
+    alert that was already raised."""
+    try:
+        ctx = correlate(node_id, trigger="realtime")
+        notes = tuple(sorted(e["note_id"] for e in ctx["text_evidence"] + ctx["uncertain_evidence"]))
+        if not notes:
+            return None
+        signature = (ctx["priority"], notes)
+        prev = _last_context.get(node_id)
+        if prev and prev[:2] == signature and time.time() - prev[2] < CONTEXT_REPEAT_SECONDS:
+            return None
+        _last_context[node_id] = (*signature, time.time())
+        insert_contextual_alert(
+            node_id, "realtime", ctx["priority"], ctx["sensor_priority"], ctx["explanation"],
+            {k: ctx[k] for k in ("telemetry_evidence", "text_evidence", "uncertain_evidence",
+                                 "recent_maintenance", "inspection_guidance", "corroborated_params")},
+        )
+        send_alert(f"[{ctx['priority'].upper()}] Context for {node_id}: {ctx['explanation']}")
+        return ctx
+    except Exception as e:  # noqa: BLE001 - context is an enrichment only
+        print(f"[REALTIME] operational context unavailable for {node_id}: {e}")
+        return None
 
 
 if __name__ == "__main__":

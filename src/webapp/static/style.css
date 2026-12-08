@@ -188,3 +188,131 @@ select, input[type=text] {
 }
 
 form.inline { display: flex; gap: 0.6rem; align-items: center; margin-bottom: 1rem; }
+
+/* ---------------------------------------------- Operational context (NLP) */
+.prio-info { background: var(--sage); }
+.prio-low { background: #8a8f3c; }
+.prio-medium { background: #C77700; }
+.prio-high { background: var(--danger); }
+.prio-critical { background: var(--near-black); box-shadow: 0 0 0 2px var(--danger); }
+
+.risk-none { background: var(--ok); }
+.risk-low { background: #8a8f3c; }
+.risk-medium { background: #C77700; }
+.risk-high { background: var(--danger); }
+.risk-critical { background: var(--near-black); }
+
+.assoc-confirmed { background: var(--ok); }
+.assoc-uncertain { background: #C77700; }
+.assoc-unassociated { background: var(--sage); }
+
+.chip {
+  display: inline-block;
+  padding: 0.12rem 0.55rem;
+  margin: 0.1rem 0.2rem 0.1rem 0;
+  border-radius: 4px;
+  font-size: 0.8rem;
+  border: 1px solid var(--sage);
+  background: #fff;
+}
+.chip-cond { border-color: var(--danger); color: var(--danger); }
+.chip-neg { color: var(--sage); text-decoration: line-through; }
+.chip-act { border-color: var(--ok); color: var(--ok); }
+.chip-ok { border-color: var(--ok); background: #eef5ee; color: var(--ok); }
+
+.context-box {
+  border: 1px dashed var(--sage);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  margin-top: 1rem;
+  background: #fcfbf6;
+}
+.context-head { display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap; }
+.context-expl { font-size: 0.88rem; margin: 0.6rem 0; }
+.evidence-list { list-style: none; padding: 0; margin: 0 0 0.5rem; }
+.evidence-list li { margin-bottom: 0.6rem; }
+.quote { font-style: italic; color: var(--near-black); font-size: 0.88rem; margin: 0.3rem 0 0.6rem; }
+.small-text { font-size: 0.83rem; }
+
+.note-form textarea {
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--sage);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 0.92rem;
+  resize: vertical;
+}
+.note-form .form-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.8rem;
+  align-items: flex-end;
+  margin-top: 0.7rem;
+}
+.note-form label { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.82rem; color: var(--sage); }
+.note-form input[type=datetime-local] {
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--sage);
+  border-radius: 6px;
+}
+.panel.highlight { border: 2px solid var(--maroon); }
+
+nav.navbar { flex-wrap: wrap; }
+
+/* ---------------------------------------------- Remote switching (simulated) */
+.sim-banner {
+  background: #fff4d6;
+  border: 1px dashed #C77700;
+  border-radius: 8px;
+  padding: 0.7rem 1rem;
+  margin-bottom: 1rem;
+  font-size: 0.9rem;
+}
+.switch-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.25rem;
+}
+.switch-card {
+  background: #fff;
+  border-radius: 10px;
+  padding: 1rem;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.08);
+  border-top: 4px solid var(--ok);
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.switch-card.is-off { border-top-color: var(--sage); background: #f4f2ea; }
+.switch-card.is-danger { border-top-color: var(--danger); }
+.switch-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; }
+.switch-id { font-weight: 700; display: flex; gap: 0.4rem; align-items: center; }
+.switch-name { font-size: 0.95rem; }
+.switch-mcb { display: flex; gap: 0.4rem; align-items: center; flex-wrap: wrap; }
+.mcb-state {
+  font-weight: 700;
+  font-size: 0.78rem;
+  padding: 0.25rem 0.55rem;
+  border-radius: 999px;
+  color: #fff;
+  white-space: nowrap;
+}
+.mcb-on { background: var(--ok); }
+.mcb-off { background: var(--near-black); }
+.switch-risk { margin: 0; font-size: 0.85rem; }
+.switch-risk th, .switch-risk td { padding: 0.3rem 0.4rem; }
+.switch-risk th { background: transparent; color: var(--sage); font-weight: 600; text-align: left; }
+.danger-note {
+  background: #fbeceb;
+  color: var(--danger);
+  border-radius: 6px;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.83rem;
+}
+.switch-controls { display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap; margin-top: auto; }
+.switch-controls form { margin: 0; }
+.btn-danger { background: var(--danger); }
+.btn:disabled { background: #c9c6b8; cursor: not-allowed; }
+.chip-neg-solid { border-color: var(--sage); color: var(--sage); }

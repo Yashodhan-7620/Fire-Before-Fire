@@ -14,6 +14,10 @@
     <div class="value">{{ summary.models_loaded }} / 4</div>
   </div>
   <div class="card">
+    <div class="label">Operational notes (NLP)</div>
+    <div class="value">{{ summary.note_count }}</div>
+  </div>
+  <div class="card">
     <div class="label">Last trained</div>
     <div class="value" style="font-size:1.05rem;">{{ summary.last_trained_at }}</div>
   </div>
@@ -31,6 +35,19 @@
 </div>
 
 <div class="panel">
+  <h3 style="margin-top:0;">Most recent contextual alert</h3>
+  {% set ca = summary.last_contextual_alert %}
+  {% if ca %}
+    <p><span class="badge prio-{{ ca.priority }}">{{ ca.priority|upper }}</span>
+       node <strong>{{ ca.node_id }}</strong> at {{ ca.ts|ist }}
+       <span class="muted">(trigger: {{ ca.trigger }}{% if ca.priority != ca.sensor_priority %}, sensor-only priority {{ ca.sensor_priority }}{% endif %})</span></p>
+    <p class="muted">{{ ca.explanation }}</p>
+  {% else %}
+    <p class="muted">None yet — submit an operator or maintenance note on <a href="/context">Operational Context</a>.</p>
+  {% endif %}
+</div>
+
+<div class="panel">
   <h3 style="margin-top:0;">What this dashboard does</h3>
   <ul class="muted">
     <li><strong>Ingestion</strong> — view raw sensor readings as they arrive from each node.</li>
@@ -42,6 +59,11 @@
         committed features, with SHAP-explained recommendations when a threshold is crossed.</li>
     <li><strong>Real-time Inference</strong> — same prediction + explanation flow computed
         on-the-fly from each node's most recent live readings.</li>
+    <li><strong>Operational Context (NLP)</strong> — operator reports and maintenance notes are
+        parsed for asset, condition (burning odor, smoke, sparking, heat, trips...), maintenance
+        action and time, linked to the node and time window, and correlated with telemetry and
+        forecasts into a prioritized, explained alert. Text can raise priority but never
+        cancels a sensor alert.</li>
     <li><strong>Monitoring</strong> — <code>/metrics</code> is scraped by Prometheus;
         Grafana (top-right link) visualizes it.</li>
   </ul>

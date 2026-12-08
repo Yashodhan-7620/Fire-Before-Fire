@@ -4,7 +4,7 @@ Detects anomalies in **voltage, current, power, and heat** from a sensor
 node to predict and prevent short circuits, fires, and to schedule
 maintenance before failure.
 
-Two detection paths, as specified:
+Two detection paths, as specified, plus an NLP context path:
 
 1. **Batch path (end of day):** all readings from the day are used to
    retrain a forecasting model that predicts tomorrow's parameters; if
@@ -12,6 +12,21 @@ Two detection paths, as specified:
 2. **Real-time path (continuous):** a lightweight statistical detector
    watches every incoming reading for a *sudden* rise or fall and
    alerts immediately, independent of the trained model.
+3. **NLP operational-context path:** operator reports, maintenance
+   notes, service records and incident descriptions ("burning smell
+   near node 1 panel 10 minutes ago, no smoke") are parsed for the
+   asset, the reported condition, maintenance actions and the time.
+   The result is linked to that node and time window and correlated
+   with its telemetry alerts and forecasts. This produces a
+   **prioritized, explained alert**. Text can raise an alert's priority
+   or explain it, but it **never cancels or lowers** an alert raised by
+   a sensor rule.
+
+The design follows the patent draft in
+[`PATENT_APPLICATION_DRAFT.md`](PATENT_APPLICATION_DRAFT.md) and its
+figures in [`patent-drawings/`](patent-drawings/): FIG. 1 (system
+architecture), FIG. 2 (detection and contextual alert flow) and FIG. 3
+(drift-triggered model refresh).
 
 ## Quick start (one command per step)
 
@@ -82,6 +97,22 @@ Ingestion API (src/ingestion/api.py) ──► SQLite (src/db/models.py)
    │                                         │
    │                                         ├──► Real-time monitor (src/realtime/stream_monitor.py)
    │                                         │       pulls new rows, z-score + rate-of-change → alerts
+   │                                         │       (+ operational context for the node, see below)
+   │                                         │
+Operational text ──► POST /notes (ingestion) or /context (dashboard)
+ operator reports,     │
+ maintenance notes     ▼
+                     NLP context extractor (src/nlp/extractor.py)
+                       asset · condition (with negation) · maintenance action · time
+                       │
+                       ▼
+                     Asset + time association (confirmed / uncertain / unassociated)
+                       │
+                       ▼
+                     Alert & audit service (src/nlp/context.py)
+                       correlates text ⇄ telemetry alerts ⇄ forecasts
+                       → prioritized contextual alert + explanation + trace record
+                         (operational_notes / contextual_alerts tables)
    │                                         │
    │                                         ▼
    │                              Preprocess (src/pipelines/preprocess.py)
@@ -126,13 +157,20 @@ CI/CD: .github/workflows/ci-cd.yml -- lint + unit tests (incl. the web
 | III | Pipelines/DAGs, workflow automation | `src/dags/batch_training_dag.py` (Airflow) |
 | IV | Model deployment, Fast API, batch vs real-time inference, drift basics | `predict_api.py` (`/predict`, `/drift-check`), `stream_monitor.py`, `src/webapp/app.py` |
 | V/VI | Monitoring, alerting, explainability, industry application (predictive maintenance) | `alerts/notifier.py`, threshold + forecast alerts, `src/monitoring/` (drift, auto-retrain, SHAP), Prometheus + Grafana (`monitoring/`) |
+| V/VI | NLP for operational context, multi-source evidence correlation | `src/nlp/` (extractor + context/alert service), `/context` dashboard page, `POST /notes` |
 
 ## Repo layout
 
 ```
 firmware/sensor_node.ino        ESP32 firmware (merged + debugged, LCD + RGB added)
-src/ingestion/api.py            Receives sensor POSTs, writes to DB
-src/db/models.py                SQLite schema + access helpers
+src/ingestion/api.py            Receives sensor POSTs, writes to DB; POST/GET /notes for operational text
+src/db/models.py                SQLite schema + access helpers (readings, alerts, operational_notes,
+                                 contextual_alerts)
+src/nlp/lexicon.py              Domain vocabulary: conditions, severities, sensor-parameter mapping,
+                                 maintenance actions, negation/hedge cues (tune per deployment)
+src/nlp/extractor.py            NLP context extractor: asset, conditions, actions, time → association
+src/nlp/context.py              Alert & audit service: correlates text with telemetry + forecasts,
+                                 prioritizes, explains, stores the trace record
 src/pipelines/preprocess.py     Raw readings → hourly features + labels
 src/pipelines/train.py          Trains + logs to MLflow, registers model, checks thresholds
 src/serving/predict_api.py      Loads registered model, serves predictions
@@ -159,6 +197,10 @@ scripts/generate_synthetic_data.py  Synthetic sensor data generator used by CI
                                      for local testing)
 tests/test_pipeline.py          Unit tests for preprocessing
 tests/test_webapp.py            Smoke tests for every dashboard page + the drift/metrics APIs
+tests/test_nlp.py               NLP extractor, correlation safety rules, /notes + /context APIs,
+                                 real-time monitor context hook (isolated temp DB)
+PATENT_APPLICATION_DRAFT.md     Patent draft describing the system
+patent-drawings/                FIG. 1–3 (architecture, contextual alert flow, drift/model refresh)
 ```
 
 ## 1. Firmware setup
@@ -248,7 +290,7 @@ Run the batch job directly inside the compose network with:
 docker compose run --rm serving-api python -m src.pipelines.train
 ```
 
-## 6. Web dashboard — ingestion, drift detection, auto-retrain, inference, SHAP, monitoring
+## 6. Web dashboard — ingestion, drift detection, auto-retrain, inference, SHAP, NLP context, monitoring
 
 A single FastAPI app (`src/webapp/app.py`) ties every feature above
 together behind one navbar, styled with the project's color palette
@@ -266,6 +308,7 @@ uvicorn src.webapp.app:app --host 0.0.0.0 --port 8080   # or: docker compose up 
 | **Drift Detection** (`/drift`) | Runs a **two-sample Kolmogorov-Smirnov test** (`src/monitoring/drift.py`) per raw feature, comparing a recent window of readings to the distribution saved as the baseline the last time the model trained. "Run drift check now" and "Retrain now" buttons trigger the same checks/pipeline the background scheduler runs automatically every `DRIFT_CHECK_INTERVAL_MINUTES` (default 15) — **when drift is detected, the system retrains itself with no manual step**: it fetches *all* historical readings from the database, saves them to `data/raw_export.csv`, runs `dvc repro` (the exact `preprocess → train` path `run_batch.bat` runs), refreshes the drift baseline, and then best-effort commits + pushes the updated `dvc.lock`/baseline to GitHub (`src/monitoring/retrain.py`; set `AUTO_GIT_PUSH=false` to disable the push, e.g. in CI/sandboxes without git credentials). Every run is logged to `data/retrain_log.json` and shown as history on this page. |
 | **Batch Inference** (`/batch`) | Next-period predictions for every node from the latest committed features (`data/features.parquet`), using every `forecaster_<param>` model from the most recent MLflow run. Crossing a threshold (`src/pipelines/train.py::THRESHOLDS`) shows an **emergency banner**. |
 | **Real-time Inference** (`/realtime`) | Same prediction/threshold/emergency flow, but the feature vector is built on-the-fly from each node's most recent live readings instead of the precomputed feature table — so you get a live "predicted next value" per node. |
+| **Operational Context** (`/context`) | Submit an operator report, maintenance note, service record or incident report. The page shows what the NLP extractor found: asset and confidence, time window, conditions (crossed out when negated, e.g. "no smoke"), maintenance actions and spelling fixes. It also lists the prioritized **contextual alerts** and recent notes. Batch and Real-time Inference show the same **Operational context** panel for each node. |
 
 **Explainability:** whenever a threshold is crossed (batch or
 real-time), `src/monitoring/explain.py` runs `shap.TreeExplainer` on
@@ -281,7 +324,109 @@ last predicted value per node/parameter, inference latency, and last
 training time. `monitoring/prometheus.yml` scrapes it, and Grafana is
 pre-provisioned (`monitoring/grafana/`) with a starter dashboard
 visualizing all of the above — open it from the dashboard's top-right
-**📊 Grafana** link (`http://localhost:3000`).
+**📊 Grafana** link (`http://localhost:3000`). Two NLP metrics are also
+exported and charted: `nlp_notes_processed_total{association}` and
+`contextual_alerts_total{priority,raised_by_text}`.
+
+### Operational context (NLP)
+
+Sensor readings show *that* something changed. They don't capture what
+people on site noticed or did, such as a burning smell, a breaker that
+keeps tripping, or a terminal that was just tightened. The NLP subsystem
+(`src/nlp/`) adds that second evidence channel, as described in section
+6.4 and FIG. 2 of the patent draft.
+
+**1. Extraction** (`src/nlp/extractor.py`). The extractor reads each
+piece of text and returns:
+
+| What | How | Example |
+|---|---|---|
+| Asset | Resolved against the node ids that report readings, with a confidence score | "node 1", "NODE-01", "sensor one" → `node-01`; "node 7" (unknown) → unassociated |
+| Conditions | Domain lexicon of 14 conditions, each with a severity and the sensor parameters it would show up in | burning odor, smoke, sparking/arcing, unusual heat, breaker trips, loose connection, scorch marks, buzzing, flicker, moisture… |
+| Negation / hedging | NegEx-style negation scoped to the clause; hedge words lower certainty | "no smoke or sparking" → both ruled out; "maybe a faint smell" → *possible* |
+| Maintenance actions | Each with a status: completed / planned / not done | "replaced the MCB" → completed; "need to inspect tomorrow" → planned |
+| Addressed conditions | A condition in the same clause as a completed fix counts as history, not an active risk | "tightened a loose terminal" → loose connection *addressed by maintenance* |
+| Time | Relative, clock, part-of-day and date expressions, converted to a UTC interval with a confidence. Text times are site-local (IST by default) | "20 minutes ago", "at 2:15 pm", "last night", "yesterday morning", "2026-11-13", present tense → now |
+| Spelling | Fuzzy correction of domain words | "burnig smell" → "burning smell" |
+
+It's a deterministic, stdlib-only pipeline (rules + lexicon). There's
+no model download and no new dependency, so it behaves the same in
+Docker, CI and on edge hardware. To tune the vocabulary for a site, edit
+`src/nlp/lexicon.py`.
+
+**2. Association.** Each note is linked to a node and time window and
+marked:
+
+- `confirmed`: asset confidence ≥ 0.8 and time confidence ≥ 0.5.
+- `uncertain`: the node is a guess (only node, conflicting or several
+  nodes named), or the text gives no usable time.
+- `unassociated`: no node could be identified.
+
+Uncertain notes are shown to operators but never used as confirmed
+evidence.
+
+**3. Correlation and prioritization** (`src/nlp/context.py`). For a node
+and time, the alert service combines:
+
+- the node's telemetry alerts (limit / rapid change / outlier) in the window,
+- its forecasts (crossed or rising toward a limit), and
+- confirmed notes whose time interval overlaps the window.
+
+Priority (`info < low < medium < high < critical`) works like this:
+
+- **Starting level:** sensor/forecast evidence alone. Limit crossing or
+  crossed forecast = `high`; rapid change or outlier = `medium`.
+- **Corroboration:** a reported condition corroborates the sensors when it
+  maps to a parameter that is alerting, e.g. burning odor ↔
+  `temperature_c`, sparking ↔ `current_a`/`voltage_v`. It raises
+  priority by one level, or by two for severe conditions (smoke,
+  sparking, scorch marks).
+- **Text-only reports** become an inspection advisory: smoke or sparking
+  with no sensor evidence → `high`, flames → `critical`.
+- **Never lower or cancel:** text such as "no smoke, everything fine",
+  completed repairs, or missing or inconclusive text never reduces a
+  sensor-derived priority.
+
+Every contextual alert includes a plain-English explanation, the
+evidence it used (with the original source text), inspection guidance
+for the reported conditions, and recent completed maintenance. It is
+stored in the `contextual_alerts` table as an audit trail.
+
+**Where it runs:**
+
+- **New note** (`POST /notes` on the ingestion API, or the dashboard's
+  `/context` form / `POST /api/notes`): extract → store with source text
+  → correlate with telemetry around the reported time (and the live
+  forecast, on the dashboard) → store a contextual alert. A webhook
+  notification goes out when the result is `high` or above.
+- **Real-time monitor:** every telemetry alert is stored and sent first,
+  unchanged. *Then* the monitor checks for associated text. If there is
+  any, it records a contextual alert and sends its explanation. This
+  step is best-effort and de-duplicated, so a failure can't block the
+  telemetry alert and a noisy sensor doesn't repeat the same context.
+- **Batch / Real-time Inference pages:** each node gets an *Operational
+  context* panel computed from its current forecasts.
+
+Example (with the stack running):
+
+```bash
+# Submit an operator report (node and time are detected from the text)
+curl -X POST http://localhost:8000/notes -H "Content-Type: application/json" \
+     -d '{"text": "Strong burning smell near the node 1 panel about 10 minutes ago, no smoke yet. Electrician tightened a loose terminal there yesterday.", "author": "shift-B"}'
+
+# Dry run: see what the extractor finds without storing anything
+curl -X POST http://localhost:8080/api/nlp/extract -H "Content-Type: application/json" \
+     -d '{"text": "Breaker on node-01 tripped twice last night"}'
+
+# Current contextual priority + explanation for a node
+curl http://localhost:8080/api/context/node-01
+```
+
+If `node-01` had a temperature outlier in the same window, the first call
+returns a contextual alert raised from `MEDIUM` to `HIGH`. The burning
+odor corroborates the `temperature_c` evidence. The loose terminal is
+recorded as addressed by maintenance, and "no smoke" is recorded as
+ruled out.
 
 ## 7. CI/CD
 
@@ -296,7 +441,11 @@ Two jobs run in parallel first:
 
 - **`ci` (Lint & Test):** `flake8` on `src`, then `pytest` for the unit
   tests in `tests/` (including `tests/test_webapp.py`, which exercises
-  every dashboard page plus the drift-check and `/metrics` APIs).
+  every dashboard page plus the drift-check and `/metrics` APIs, and
+  `tests/test_nlp.py`, which covers the NLP extractor, the "text never
+  lowers a sensor alert" rules, the `/notes` and `/context` APIs and the
+  real-time monitor's context hook). The NLP subsystem adds no new
+  dependencies, so the CI install step is unchanged.
 - **`batch-pipeline` (Validate batch pipeline):** generates a small,
   synthetic, fully offline sensor dataset
   (`scripts/generate_synthetic_data.py`), initializes the SQLite schema,
@@ -326,7 +475,10 @@ Only once **both** of those pass does the final job run:
 Defined in `src/pipelines/train.py::THRESHOLDS` (batch/forecast) and
 `src/realtime/stream_monitor.py::RATE_THRESHOLDS` (real-time
 rise/fall). Tune both to your actual sensor calibration before relying
-on them — the shipped numbers are placeholders.
+on them — the shipped numbers are placeholders. The NLP condition
+severities and condition → sensor-parameter mapping that drive
+contextual priority live in `src/nlp/lexicon.py`. Review them against
+your site's real reports before relying on them too.
 
 ## Notes / assumptions made
 
@@ -346,3 +498,14 @@ on them — the shipped numbers are placeholders.
   `DRIFT_CHECK_INTERVAL_MINUTES` (default `15`), `DISABLE_SCHEDULER=1`
   to turn off the background drift-check job entirely (it's already
   disabled automatically under `pytest`).
+- NLP env vars (all optional): `LOCAL_UTC_OFFSET_MINUTES` (timezone of
+  times written in notes, default `330` = IST), `NLP_CONTEXT_WINDOW_HOURS`
+  (how long a note stays relevant context, default `6`),
+  `NLP_TELEMETRY_WINDOW_MINUTES` (telemetry alerts pulled in as
+  evidence, default `30`), `NLP_DEFAULT_LOOKBACK_HOURS` (assumed window
+  when a note has no time, default `2`). `SENSOR_DB_PATH` points every
+  service at a different SQLite file (the tests use it to stay isolated).
+- Existing databases are upgraded automatically: the
+  `operational_notes` and `contextual_alerts` tables are created on
+  startup (`CREATE TABLE IF NOT EXISTS`). Readings and alerts are not
+  touched.

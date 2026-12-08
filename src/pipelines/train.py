@@ -40,7 +40,7 @@ EXPERIMENT_NAME = "fire_risk_forecasting"
 MODEL_NAME = "fire_risk_forecaster"
 
 THRESHOLDS = {
-    "temperature_c": 33.0,
+    "temperature_c": 30.0,
     "power_w": 1.0,
     "current_a": 0.09,
     "voltage_v": 10.0,

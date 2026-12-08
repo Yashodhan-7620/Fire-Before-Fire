@@ -58,3 +58,34 @@ def test_metrics_endpoint_exposes_prometheus_format():
     resp = client.get("/metrics")
     assert resp.status_code == 200
     assert "drift_checks_total" in resp.text
+
+
+def test_switches_page_renders():
+    resp = client.get("/switches")
+    assert resp.status_code == 200
+    assert "Remote Switching" in resp.text
+    assert "Simulation only" in resp.text
+    assert "node-01" in resp.text and "node-11" in resp.text
+
+
+def test_switch_rules():
+    from src.webapp import switches
+
+    # node-01's plain bulb sits on a conventional MCB: no remote trip, no autonomous mode.
+    resp = client.post("/switches/node-01/trip", follow_redirects=False)
+    assert resp.status_code == 303 and "no%20remote-trip" in resp.headers["location"].replace(" ", "%20")
+    assert switches._states()["node-01"]["mcb_state"] == "on"
+
+    # Danger rule: crossed + HIGH, or CRITICAL alone; crossed + MEDIUM is not enough.
+    assert switches.danger_reason({"usage_pct": 104, "crossed": True, "priority": "high"})
+    assert switches.danger_reason({"usage_pct": 50, "crossed": False, "priority": "critical"})
+    assert not switches.danger_reason({"usage_pct": 104, "crossed": True, "priority": "medium"})
+
+    # Autonomous mode trips a capable node in danger; only an operator resets it.
+    switches.reset("node-05") if switches._states()["node-05"]["mcb_state"] == "off" else None
+    switches.set_mode("node-05", "autonomous")
+    assert "node-05" in switches.evaluate_all()
+    assert switches._states()["node-05"]["mcb_state"] == "off"
+    assert "node-05" not in switches.evaluate_all()  # never re-trips / re-energises itself
+    switches.reset("node-05")
+    assert switches._states()["node-05"]["mcb_state"] == "on"

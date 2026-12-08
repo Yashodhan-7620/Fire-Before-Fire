@@ -13,6 +13,7 @@ import pandas as pd
 
 from src.db.models import get_conn
 from src.monitoring import explain
+from src.nlp import context as nlp_context
 from src.pipelines.preprocess import FEATURE_COLS
 from src.pipelines.train import (
     EXPERIMENT_NAME,
@@ -58,7 +59,10 @@ def get_forecasters(force_reload: bool = False):
         trained_at = run.info.end_time or run.info.start_time
         _cache.update(run_id=run_id, models=models, trained_at=trained_at)
         return run_id, models, trained_at
-    except Exception:  # noqa: BLE001 - no MLflow data yet is a valid state
+    except Exception as e:  # noqa: BLE001 - no MLflow data yet is a valid state
+        # Logged so a broken tracking store (e.g. schema/version mismatch)
+        # isn't mistaken for "no model trained yet".
+        print(f"[WEBAPP] could not load forecasters from MLflow: {type(e).__name__}: {e}")
         return None, {}, None
 
 
@@ -90,6 +94,27 @@ def _predict_row(models: dict, x_row: pd.DataFrame) -> dict:
         "recommendation": recommendation,
         "contributions": contributions_by_param,
     }
+
+
+def node_context(node_id: str, predictions: dict | None = None,
+                 safety_details: list | None = None) -> dict | None:
+    """Operational (NLP) context for a node: correlates its recent telemetry
+    alerts and these forecasts with associated operator/maintenance text.
+    Best-effort -- inference results are shown even if this fails."""
+    try:
+        forecast = nlp_context.forecast_from_predictions(predictions or {}, safety_details)
+        return nlp_context.correlate(node_id, forecast=forecast, trigger="dashboard")
+    except Exception:  # noqa: BLE001 - context enriches, it never blocks inference
+        return None
+
+
+def forecast_for_node(node_id: str) -> dict | None:
+    """Live forecast for one node in correlate()'s format (used when a new
+    note arrives, so its alert can include the forecast evidence)."""
+    result = realtime_inference(node_id)
+    if not result or not result.get("predictions"):
+        return None
+    return nlp_context.forecast_from_predictions(result["predictions"])
 
 
 def list_nodes() -> list:
@@ -235,7 +260,10 @@ def dashboard_summary() -> dict:
     last_alert = conn.execute(
         "SELECT * FROM alerts ORDER BY id DESC LIMIT 1"
     ).fetchone()
+    note_count = conn.execute("SELECT COUNT(*) AS c FROM operational_notes").fetchone()["c"]
     conn.close()
+    from src.db.models import fetch_contextual_alerts
+    last_ctx = fetch_contextual_alerts(limit=1)
 
     _, models, trained_at = get_forecasters()
     trained_at_str = (
@@ -246,6 +274,8 @@ def dashboard_summary() -> dict:
         "reading_count": reading_count,
         "node_count": node_count,
         "last_alert": dict(last_alert) if last_alert else None,
+        "note_count": note_count,
+        "last_contextual_alert": last_ctx[0] if last_ctx else None,
         "models_loaded": len(models),
         "last_trained_at": trained_at_str,
     }

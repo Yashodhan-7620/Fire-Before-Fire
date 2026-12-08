@@ -1,0 +1,38 @@
+{# Operational (NLP) context for one node. Expects `ctx` (correlate() output or None). #}
+{% if ctx %}
+<div class="context-box">
+  <div class="context-head">
+    <strong>Operational context</strong>
+    <span class="badge prio-{{ ctx.priority }}">{{ ctx.priority|upper }}</span>
+    {% if ctx.raised_by_text %}
+      <span class="muted">raised from {{ ctx.sensor_priority|upper }} by operator/maintenance text</span>
+    {% else %}
+      <span class="muted">sensor/forecast priority</span>
+    {% endif %}
+  </div>
+  <p class="context-expl">{{ ctx.explanation }}</p>
+  {% if ctx.text_evidence %}
+  <ul class="evidence-list">
+    {% for e in ctx.text_evidence %}
+    <li>
+      <span class="badge badge-neutral">#{{ e.note_id }} {{ e.source_type|replace('_', ' ') }}</span>
+      {% for c in e.conditions %}<span class="chip chip-cond">{{ c.label }}{% if c.certainty < 1 %} (possible){% endif %}</span>{% endfor %}
+      {% for r in e.ruled_out %}<span class="chip chip-neg">no {{ r|lower }}</span>{% endfor %}
+      {% for r in e.resolved %}<span class="chip chip-act">{{ r|lower }} addressed</span>{% endfor %}
+      {% if e.corroborates %}<span class="chip chip-ok">corroborates {{ e.corroborates|join(', ') }}</span>{% endif %}
+      <div class="quote">“{{ e.text }}”</div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if ctx.uncertain_evidence %}
+  <p class="muted">Uncertain association (for review only):
+    {% for e in ctx.uncertain_evidence %}#{{ e.note_id }} “{{ e.text }}”{% if not loop.last %}; {% endif %}{% endfor %}</p>
+  {% endif %}
+  {% if ctx.inspection_guidance %}
+  <div class="recommendation"><strong>Inspection guidance (from reported conditions):</strong>
+    <ul>{% for g in ctx.inspection_guidance %}<li>{{ g }}</li>{% endfor %}</ul>
+  </div>
+  {% endif %}
+</div>
+{% endif %}
